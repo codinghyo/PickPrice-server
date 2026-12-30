@@ -1,0 +1,31 @@
+.ledgerPage .billCard{padding:18px 20px;margin-bottom:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.billCard h2,.billAction span,.billName>span,.billCard .addBill,.linkBill,.billCheck{display:flex;align-items:center;gap:6px}
+.billCard h2 svg{color:var(--accent)}
+.billCard .addBill,.linkBill{min-height:42px;padding:7px 12px;background:var(--pale);border-radius:10px;color:#1749ba;font-size:.92rem;font-weight:650}
+.billCard p,.futureLedger,.billSheet .sheet p,.paymentIntro p{font-size:.87rem;color:var(--muted);margin:9px 0 0;line-height:1.5}
+.futureLedger{margin:0 5px 16px}
+.billStats{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;padding:14px 0 10px}
+.billStats>div:last-child{text-align:right}
+.billStats span,.billName small,.linkOption small{font-size:.84rem;display:block;color:var(--muted);font-weight:480}
+.billStats strong{font-size:1.36rem;letter-spacing:-.03em;color:#184bb5}
+.billStats b{font-weight:650;font-size:.92rem}
+.billCard .lateBill{margin:0 0 9px;color:#a33e22}
+.billRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center;gap:8px;border-top:1px solid var(--line)}
+.billName,.billAction{min-height:60px;padding:11px 0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;min-width:0}
+.billName svg{flex-shrink:0;color:var(--muted)}
+.billAction{text-align:right;align-items:flex-end}
+.billAction span{font-size:.84rem;gap:2px;color:#1749ba}
+.billAction.isPaid span{color:#166e55}
+.billAction.isLate span,.billSheet .sheet p.warn{color:#a33e22}
+.billFields,.billDates{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+.billDates{grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))}
+.billDates input,.billFields input{min-width:0;appearance:none;padding-inline:9px}
+.billSheet .actions{position:sticky;bottom:0;background:white;padding:12px 0 5px;margin:8px 0 0}
+.paymentIntro{padding:14px;background:#f2f6fc;margin-top:10px;border-radius:12px;font-size:.92rem}
+.paymentIntro .linkBill{background:white;margin-top:8px;width:100%}
+.billCheck{margin-top:16px;font-weight:600;color:#953414;font-size:.9rem}
+.billCheck input{width:20px;height:20px;flex-shrink:0;appearance:auto}
+.linkOption{padding:12px;display:flex;justify-content:space-between;width:100%;min-height:50px;gap:8px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.linkOption[aria-pressed=true]{background:var(--pale);color:#1749ba;outline:2px solid var(--accent);border-radius:8px}
+@media(max-width:500px){.ledgerPage .billCard{padding:15px 16px}.billRow b{font-size:.94rem}.billAction span{font-size:.8rem}}
+@media(max-width:379px){.billCard h2{font-size:1rem}.billCard .addBill{font-size:.84rem;padding-inline:8px}.billCard h2 svg{display:none}.billFields{grid-template-columns:1fr}}

@@ -1,0 +1,16 @@
+diff --git a/make-mobile.cjs b/make-mobile.cjs
+index 7d6bcc1..01cefc3 100644
+--- a/make-mobile.cjs
++++ b/make-mobile.cjs
+@@ -10,6 +10,11 @@ fs.cpSync('../pickprice/public','public',{recursive:true,force:true,filter:src=>
+ fs.cpSync('../compact-vision/dist','compact-vision',{recursive:true,force:true})
+ copy('app/globals.css','app/globals.css',s=>s.replace(/^@font-face[^\n]+\n/m,''))
+ copy('app/ledger.tsx')
++copy('app/bills.tsx')
++copy('app/bills.css')
++copy('lib/bills.ts')
++copy('lib/ledger-payments.ts')
++copy('lib/calendar.ts')
+ copy('lib/budget.ts')
+ for(const name of ['ledger-backup','recommend']) {
+  copy('app/'+name+'.tsx')

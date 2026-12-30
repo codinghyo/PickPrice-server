@@ -1,0 +1,74 @@
+.ledgerPage .planSpending,.ledgerPage .planCard{padding:20px;margin:0 0 15px;overflow-wrap:anywhere}
+.ledgerPage .planSpending,.ledgerPage .planCard,.ledgerDetails{font-variant-numeric:tabular-nums}
+.ledgerPage .periodOptions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#f0f3f9;border-radius:11px;padding:4px;margin-bottom:18px}
+.ledgerPage .periodOptions button{min-height:38px;border-radius:8px;color:#59687f;font-size:.93rem;font-weight:610}
+.periodOptions button[aria-pressed=true]{color:#174cc4;background:white;box-shadow:0 1px 4px #17385c21;font-weight:730}
+.budgetLine{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
+.budgetLine span,.priorSummary span,.planCard p{color:var(--muted);font-size:.86rem}
+.spendNow{display:block;font-size:clamp(1.9rem,8vw,2.5rem);letter-spacing:-.038em;line-height:1.25;margin:7px 0 12px}
+.priorSummary{display:flex;flex-direction:column;gap:3px}
+.priorSummary b{display:flex;align-items:center;gap:4px;font-size:.96rem;color:var(--deep);font-weight:600}
+.priorSummary b svg{width:18px;height:18px}
+.priorSummary b.lower,.budgetCategory[aria-pressed=true] b{color:#1650c1}
+.priorSummary b.higher,.capMeter.over strong{color:#b93e22}
+.planCard button.editBudget,.copyPlan{font-weight:650;font-size:.91rem;gap:6px;min-height:40px;background:#edf3ff;border-radius:10px;color:#1f4ebd;padding:6px 12px}
+.planCard p{margin-top:8px}
+.capMeter{margin-top:10px;width:100%;min-width:0}
+.capMeter .spendingTrack{height:8px;border-radius:10px;background:#ebf0f8;margin:9px 0 6px;overflow:hidden}
+.capMeter .spendingTrack div{background:#2a5eda;height:100%;border-radius:10px}
+.capMeter.over .spendingTrack div{background:#d25e38}
+.capMeter b,.capMeter strong{font-size:.97rem;font-weight:670}
+.capMeter strong{color:#184db9}
+.capMeter .budgetForecast{margin-top:7px;padding:7px 9px;border-radius:8px;background:#f2f5fa;line-height:1.45;gap:2px 9px}
+.budgetForecast span{font-size:.83rem;color:#47566c;font-weight:500}
+.budgetForecast span:last-child{font-weight:620}
+.budgetForecast .projectedOver{color:#a43821}
+.planCard .budgetCategory{width:100%;text-align:left;display:flex;gap:6px;margin-top:13px;border-top:1px solid var(--line);color:var(--deep)}
+.budgetCategory>svg{color:var(--muted);margin-top:10px}
+.ledgerDetails{scroll-margin-top:15px}
+.ledgerPage :is(button,input){scroll-margin-block:15px calc(82px + env(safe-area-inset-bottom))}
+.ledgerCard .homeLimit,.priorWhole{font-size:.85rem;color:var(--muted);font-weight:540;display:block;margin-top:5px}
+.ledgerCard .homeLimit{color:#174db7}
+.ledgerCard .homeLimit.excessive{color:#b93e22}
+.ledgerSearch{display:flex;align-items:center;border:1px solid #d4deeb;border-radius:12px;background:white;padding:0 3px 0 13px;min-height:46px;color:#506580}
+.ledgerSearch label{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.ledgerSearch button{width:44px;height:44px;flex:none;justify-content:center}
+.ledgerSearch:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--pale)}
+.ledgerSearch input{outline:none;flex:1;min-width:0;padding:10px 0;width:100%}
+.ledgerSearch input::-webkit-search-cancel-button{appearance:none}
+.expenseFilters{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:12px 0}
+.expenseFilters button,.moreExpenses{min-height:40px;font-size:.91rem;background:#fff;border:1px solid #d7e0ed;color:#344661;gap:6px;border-radius:10px;padding:8px 12px}
+.expenseFilters button span{font-weight:490;font-size:.85rem}
+.expenseFilters button[aria-pressed=true]{background:var(--pale);border-color:#8fafe8;color:#1749ba}
+.matchSpend{display:grid;gap:5px;padding:12px 14px;margin-bottom:12px;background:var(--pale);border-radius:12px;overflow-wrap:anywhere}
+.matchSpend b{color:#1749ba}
+.matchSpend small{color:var(--muted);line-height:1.45}
+.moreExpenses{width:100%;margin-bottom:12px;color:var(--accent)}
+.expenseList .expenseRow{overflow-wrap:anywhere}
+.budgetSheet .sheet{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.budgetSheet .sheet p{font-size:.92rem;margin:0 0 10px;color:var(--muted)}
+.budgetSheet .sheet p.warn{color:#aa340c}
+.budgetSheet .sheet .copyPlan{margin-bottom:8px}
+.planField,.planField>span:last-child{display:flex;align-items:center;gap:9px;min-width:0}
+.planField>span:first-child{overflow-wrap:anywhere}
+.planField{min-height:56px;justify-content:space-between;font-weight:600}
+.planField>span:last-child{font-size:.83rem;color:#53647d;max-width:65%;font-weight:530}
+.planField input{width:144px;min-width:0;text-align:right;padding:9px 10px;border-radius:9px;border:1px solid var(--edge);height:42px;font-weight:580}
+.planField input[aria-invalid=true]{border-color:#b83e16}
+.planField:first-of-type{border-bottom:1px solid var(--line);margin-bottom:6px;padding-bottom:8px}
+.budgetSheet .budgetLine{padding:10px 0}
+.budgetSheet .actions{background:white;position:sticky;bottom:-1px;padding:10px 0 0}
+.barTools .openDollars{width:auto;color:#2b4365;padding-inline:10px;gap:6px;font-weight:620;font-size:.94rem}
+.moneyUS{padding-top:env(safe-area-inset-top);padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+@media(max-width:500px){
+ .ledgerPage .planSpending,.ledgerPage .planCard{padding:16px}
+ .ledgerPage .periodOptions button{font-size:.86rem}
+ .ledgerPage .pageTitle h1{font-size:1.16rem}
+ .ledgerPage .quiet{font-size:.88rem}
+ .ledgerPage .periodOptions{margin-bottom:14px}
+ .budgetSheet .planField input{width:130px}
+ .barTools .openDollars{padding-inline:6px}
+ .ledgerPage .expenseRow>b{font-size:.96rem}
+}
+@media(max-width:390px){.openDollars span{display:none}.barTools button.openDollars{width:34px}.ledgerPage .pageTitle{grid-template-columns:1fr auto 1fr}.ledgerPage .quiet svg{display:none}}
+
