@@ -259,6 +259,18 @@ function phoneSeries(s:string){
  if(named||maker||label||/^S\d{2}(?:$|\s|[가-힣])/.test(s))return series
  return ''
 }
+// Only for routing and matching search text. Never rewrite the seller's
+// title or use a family name as the verified model of a sale option.
+function foldingPhone(s:string){
+ if(!/폴드|플립|fold|flip/i.test(s))return
+ const match=/(?<![a-z0-9가-힣])(?:삼성(?:전자)?[ -]*|samsung[ -]*)?(?:(?:갤럭시|galaxy)[ -]*)?(?:(?:제트|z)[ -]*)?(폴드|플립|fold|flip)[ -]*([1-9]\d?)(?=ultra\b|plus\b|fe\b|[^a-z0-9.]|$)/i.exec(s)
+ if(!match)return
+ const maker=brand(s),family=line(s),label=category(s)
+ if(maker&&maker.name!=='삼성'||family&&family.name!=='갤럭시'||label&&label.name!=='휴대폰'||/jbl|제이비엘/i.test(s))return
+ const fold=/^(?:폴드|fold)$/i.test(match[1])
+ const rest=s.replace(match[0],' ')
+ return {rest,en:(fold?'Fold':'Flip')+match[2],ko:(fold?'폴드':'플립')+match[2]}
+}
 function index(rows:Group[]){
  const byKey=new Map(rows.flatMap(g=>g.aliases.map(s=>[compact(s),g] as const)))
  const pattern=new RegExp([...byKey.keys()].sort((a,b)=>b.length-a.length).map(s=>{
@@ -356,7 +368,7 @@ function classify(s:string){
 export function equipmentCategory(s:string){
  if(typeof s!=='string')return ''
  const q=normalizeModelQuery(clean(s))
- return classify(q)?.name||(phoneSeries(q)?'휴대폰':'')
+ return classify(q)?.name||(phoneSeries(q)||foldingPhone(q)?'휴대폰':'')
 }
 // Routing only. A short code can be shared with unrelated products and
 // must still match the individual seller's title and selected option.
@@ -407,7 +419,7 @@ export function equipmentModel(s:string){
  const codes=models(s)
  // A marketed phone family on a listing is not an OEM model number. If
  // the seller prints only that family here, use the selected spec field.
- if(codes.length===1&&/^[SAMF]\d{2}$/.test(codes[0])&&classify(clean(s))?.name==='휴대폰')return ''
+ if(codes.length===1&&/^(?:[SAMF]\d{2}|(?:FOLD|FLIP)\d{1,2})$/.test(codes[0])&&classify(clean(s))?.name==='휴대폰')return ''
  if(codes.length===2&&line(clean(s))&&codes.some(c=>/^(?:[A-Z]\d\d|FOLD\d+|FLIP\d+)$/.test(c))){
    // Mobile series codes often accompany the longer OEM identifier.
    return codes.find(c=>c.length>=6&&!/^(FOLD|FLIP)\d+$/.test(c))||''
@@ -468,8 +480,11 @@ function exclude(s:string){
  if(/플레이스테이션|playstation|플스|엑스박스|xbox|닌텐도스위치|nintendoswitch|스팀덱|steamdeck/.test(k)&&
     /게임팩|게임칩|게임타이틀|조이콘|컨트롤러|조이스틱|듀얼센스|그립|다운로드|게임패드|전용독|디스크드라이브|변환기|컨버터|리더기|controller|joycon|gamepad|gamecard|downloadcode|converter/.test(k))return true
  if((micLabel(s)||audioBrand(s))&&/마이크(?:로폰)?(?:용|암|받침|홀더|솜|캡|헤드커버|교체|삼각대|포트|단자)|스탠드(?!형마이크)|붐암|붐대|쇼크마운트|팝필터|윈드스크린|삼각대|거치용품|클램프|송신기(?:전용|단품|만|$)|수신기(?:전용|단품|만|$)|boomarm|tripod|shockmount|windscreen|popfilter|(?:mic|microphone)(?:holder|stand|arm|cover|mount|cable|adapter|clip|receiveronly|port|jack)|(?:stand|holder|arm|adapter|cable|case)for|(?:holder|stand|mount|adapter|case)$/.test(k))return true
- if(/갤럭시|아이폰|휴대폰|스마트폰|galaxy|iphone|smartphone|s\d{2}/.test(k)&&
-   /스트랩|카메라렌즈|액정보호|액정교체|수리부품|공갈폰|목업|호환|유심칩|case|screenguard|protector|charger|lanyard|replacement|lenscover|strap|skin|temperedglass|flipcover|backcover|dummyphone|renewed|openbox|usedphone/.test(k))return true
+ if(/갤럭시|아이폰|휴대폰|핸드폰|휴대전화|셀폰|스마트폰|자급제|공기계|galaxy|iphone|smartphone|mobilephone|cellphone|s\d{2}/.test(k)){
+   if(/스트랩|카메라렌즈|액정보호|액정교체|수리부품|공갈폰|목업|호환|유심칩|case|screenguard|protector|charger|lanyard|replacement|lenscover|strap|skin|temperedglass|flipcover|backcover|dummyphone|renewed|openbox|usedphone/.test(k))return true
+   // Read grades before compact() removes their delimiters (e.g. S급_블랙).
+   if(/(?:^|[\s(_\[-])특?[sab]{1,3}급(?=$|[\s)\]_,/-])/i.test(s))return true
+ }
  // Category words also occur in furniture, merchandising and maintenance.
  if(/윈드바이저|풍향조절기|거치식풍향|에어컨(?:가드|날개|바람|청소)|방풍판|선반|수납용|렌지대|레인지대|밥솥다이|스탠드다이|컴퓨터(?:의자|책상)|(?:냉장고|청소기|세탁기|전자렌지|tv)(?:편$|모형|인형)|winddeflector|computerdesk|computerchair|phonestand|phonecase|fridgemagnet|simcard|starterkit|renttoown|installment/.test(k))return true
  if(/에어건|송풍기|블로워/.test(k)&&/청소기/.test(k)&&!/흡입|진공/.test(k))return true
@@ -493,7 +508,7 @@ function safe(s:string){
  return !privateQuery(s.normalize('NFKC').replace(/휴대\s*전화/g,'휴대폰'))&&
    !/(?:\d[- .]?){8}|주문번호|카드번호|일련번호|시리얼|이메일|우편번호|연락처|비밀번호|[{}<>@\\]|(?:https?|www\.|imei|serial)/i.test(s)
 }
-import {accessoryIntent} from './catalog-intent.ts'
+import {accessoryIntent,partSearch,requestedPart} from './catalog-intent.ts'
 import {footwearMatches,footwearQuery} from './footwear.ts'
 // Clothing sizes and style codes need model-level comparison without
 // inheriting electronics categories or device-specific price rules.
@@ -504,12 +519,22 @@ export function isEquipment(q:string){
  if(!safe(q)||nonDeviceIntent(q)||footwearQuery(q))return false
  const s=normalizeModelQuery(clean(q))
  if(exclude(s))return false
- return !!(classify(s)||brand(s)||equipmentModel(s))
+ return !!(classify(s)||brand(s)||foldingPhone(s)||equipmentModel(s))
 }
 export function equipmentTerms(q:string){
  if(!modelSearch(q))return []
  if(footwearQuery(q))return [q]
+ const part=partSearch(q)
+ if(part)return [...new Set([q,...part.alternatives])].slice(0,3)
  const s=normalizeModelQuery(clean(q)).replace(/휴대\s*전화/g,'휴대폰')
+ const folded=foldingPhone(s)
+ if(folded){
+   const suffix=phoneVersion(s)
+   const localized=suffix?({'plus':' 플러스','ultra':' 울트라','edge':' 엣지','fe':' FE'}[suffix]||''):''
+   const code=printedModel(folded.rest)
+   return [...new Set([code.length>=6?code:'','갤럭시 Z '+folded.ko+localized,'Galaxy Z '+folded.en+(suffix?' '+suffix:''),s])]
+     .filter(v=>v&&safe(v)&&v.length<=55).slice(0,3)
+ }
  const series=phoneSeries(s)
  if(series){
    const variant=phoneVersion(s)
@@ -602,13 +627,16 @@ function phoneVersion(s:string){
 }
 export function equipmentMatches(q:string,title:string){
  if(!modelSearch(q)||typeof title!=='string'||!title.trim()||title.length>240||privateQuery(title))return false
- if(accessoryIntent(q,title)){
+ const requested=requestedPart(q,title)
+ if(requested===false)return false
+ if(!requested&&accessoryIntent(q,title)){
    const inferred=modelSection(q)
    if(!inferred||equipmentCategory(title)!==inferred||accessoryIntent(inferred,title))return false
  }
  if(footwearQuery(q))return footwearMatches(q,title)
  const s=normalizeModelQuery(clean(q)),t=normalizeModelQuery(clean(title)),k=compact(t)
  if(exclude(t)||nonDeviceIntent(t)||/과학실험|실험키트|만들기키트|조립키트|장난감용/.test(k))return false
+ if(requested)return true
  const label=classify(s),found=classify(t),maker=brand(s),family=line(s)
  if(label?.name==='휴대폰'&&/(?:클리어|범퍼|투명|강화유리)$/.test(k)&&!/(자급제|[0-9](gb|tb))/.test(k))return false
  if(label&&accessoryIntent(label.name,t)&&!accessoryIntent(label.name,s))return false
@@ -641,6 +669,18 @@ export function equipmentMatches(q:string,title:string){
    const asked=weights(s),offered=new Set(weights(t))
    if(asked.length&&(offered.size!==1||!offered.has(asked[0])||/\d\s*[-~–/]\s*\d/.test(t)))return false
  }
+ const folded=foldingPhone(s)
+ if(folded){
+   const actual=foldingPhone(t)
+   if(!actual||actual.en!==folded.en||found?.name!=='휴대폰')return false
+   if(line(t)?.name!=='갤럭시'&&brand(t)?.name!=='삼성')return false
+   // A generation search can discover separately listed editions. A
+   // specified edition, capacity, colour or OEM number remains mandatory.
+   if(phoneVersion(s)&&phoneVersion(s)!==phoneVersion(t))return false
+   if(/(?:fold|flip|폴드|플립)[ -]*\d|^[/|,]\s*\d/i.test(actual.rest.trim())||
+     /(?:ultra|plus|fe|edge|울트라|플러스|엣지)\s*[/|,]\s*(?:ultra|plus|fe|edge|울트라|플러스|엣지)/i.test(t)||
+     /(?:gb|tb)\s*[/|,]\s*\d+\s*(?:gb|tb)/i.test(t))return false
+ }
  const series=phoneSeries(s)
  if(series){
    const titleBrand=brand(t),titleFamily=line(t)
@@ -653,8 +693,8 @@ export function equipmentMatches(q:string,title:string){
      /(?:GB|TB)\s*[/|,]\s*\d+\s*(?:GB|TB)/i.test(t))return false
  }
  if(found?.name==='TV'&&(new Set(t.match(/\d{2,3}\s*인치/g))).size>1)return false
- if(label&&(!found||!sameGroup(label,found))||!series&&(maker&&brand(t)?.name!==maker.name||family&&line(t)?.name!==family.name))return false
- const id=equipmentModel(s)
+ if(label&&(!found||!sameGroup(label,found))||!series&&!folded&&(maker&&brand(t)?.name!==maker.name||family&&line(t)?.name!==family.name))return false
+ const id=equipmentModel(folded?.rest??s)
  // A V-series label and an SV manufacturer identifier can coexist. Two
  // incompatible V numbers typically describe a shared replacement part.
  const vacuumFamily=(v:string)=>v.toUpperCase().match(/(?<![A-Z0-9])V\d{1,2}S?(?![A-Z0-9])/g)||[]
@@ -669,7 +709,7 @@ export function equipmentMatches(q:string,title:string){
  if(peripheral&&id&&(equipmentModel(t)!==id||micVersion(s,id)!==micVersion(t,id)))return false
  // A brand alone needs evidence of an actual device or an identifying model.
  if(!found&&!equipmentModel(t))return false
- let words=s
+ let words=folded?.rest??s
  const want=found?.name==='마우스'?mouseLine(s):undefined
  if(want){
    const got=mouseLine(t)

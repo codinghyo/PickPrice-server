@@ -9,7 +9,7 @@ const aisles=[
  {label:'라면',also:['봉지라면','봉지면','라멘'],names:['농심 신라면 120g','오뚜기 진라면 매운맛 120g','오뚜기 열라면 120g','삼양 라면 120g','오뚜기 진라면 순한맛 120g']},
  {label:'생닭',also:['닭고기'],names:['닭가슴살','닭다리','닭날개','닭안심']},
  {label:'음료',also:['탄산음료','탄산'],names:['코카콜라 제로 355ml','칠성사이다 355ml','펩시콜라 355ml']},
- {label:'우유',also:[],names:['서울우유 1L','매일우유 900ml','빙그레 바나나맛우유 240ml']},
+ {label:'우유',also:[],names:['서울우유 1L','매일우유 오리지널 3.6% 900ml','빙그레 바나나맛우유 240ml']},
  {label:'과자',also:['스낵'],names:['농심 새우깡 90g','롯데 제크 300g','프링글스 오리지널 110g']},
  {label:'생수',also:['먹는샘물'],names:['제주 삼다수 500ml','아이시스 500ml','석수 무라벨 500ml']},
  {label:'콜라',also:[],names:['코카콜라 제로 355ml','펩시콜라 355ml','코카콜라 355ml']},
@@ -118,7 +118,7 @@ export function restorePins(data:string|null):Pinned[]{
 export type Basis='perPiece'|'perKg'|'perL'|'amount'
 export const basisName={perPiece:'개당',perKg:'1kg당',perL:'1L당',amount:'총액'}
 export function defaultBasis(rows:Deal[],term:string):Basis{
- if(/닭|고기|삼겹살|정육/.test(term)&&rows.some(d=>d.perKg))return 'perKg'
+ if(/닭|고기|삼겹살|정육|양지|목살|갈비|등심|육류|한돈|한우/.test(term)&&rows.some(d=>d.perKg))return 'perKg'
  if(/생수|우유/.test(term)&&rows.some(d=>d.perL))return 'perL'
  return 'perPiece'
 }

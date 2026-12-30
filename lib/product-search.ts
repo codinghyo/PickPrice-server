@@ -12,7 +12,8 @@ import {equivalentCaption} from './merchandise.ts'
 import {balmChoices} from './special.ts'
 import {normalizeTradeQuery} from './trade-search.ts'
 
-export type ProductGroup={key:string;name:string;kind:'exact'|'related';deals:Deal[];equipment?:EquipmentInfo;thumbnail?:string}
+export type DisplayPhotos={fallbacks?:string[];catalogue?:import('./finder.ts').SearchImage;pack?:{src:string;quantity:number}}
+export type ProductGroup={images?:DisplayPhotos;key:string;name:string;kind:'exact'|'related';deals:Deal[];equipment?:EquipmentInfo;thumbnail?:string}
 
 // Catalogue names are selectable queries only. They never supply a price,
 // count or missing brand to a seller's listing.

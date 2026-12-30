@@ -120,7 +120,9 @@ export function createPriceHandler({fetch:send,env}:ApiOptions){
     const brand=params.get('brand')||''
     const item=params.get('item')||''
     if(item&&!/^[1-9]\d{0,10}$/.test(item))return Response.json([],{status:400,headers})
-    return Response.json(await findImages(q,url=>request(url,undefined,true),thumbnail,brand,item),{headers})
+    const fill=params.get('fill')||''
+    if(fill!==''&&fill!=='market'&&fill!=='single')return Response.json([],{status:400,headers})
+    return Response.json(await findImages(q,url=>request(url,undefined,true),thumbnail,brand,item,fill),{headers})
   }
   if(params.get('sizes')==='1'){
     if(env.DISABLE_PERSONAL_SOURCES==='1')return Response.json([],{headers})

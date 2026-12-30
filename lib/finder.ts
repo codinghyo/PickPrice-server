@@ -1,4 +1,4 @@
-import {decodeText,listingCount,privateQuery,searchableQuery} from './live.ts'
+import {decodeText,listingCount,privateQuery,searchableQuery,sizedQuery} from './live.ts'
 import {optionText} from './coupang.ts'
 import {marketSuggestions} from './market.ts'
 import {privateModelMarker,shortModelTerm} from './equipment.ts'
@@ -97,8 +97,25 @@ export function singlePhoto(html:string,q:string,id:string):Entry|undefined{
     listingCount(q,name+' '+option)!==1||!sameOption(q,[]))return
  return {title:q,image:photo[1],source:'굿Buy',id}
 }
-export async function findImages(q:string,text:(url:string)=>Promise<string>,picture:(url:string)=>Promise<string>,brand='',item=''):Promise<SearchImage[]>{
+export async function findImages(q:string,text:(url:string)=>Promise<string>,picture:(url:string)=>Promise<string>,brand='',item='',fill:''|'single'|'market'=''):Promise<SearchImage[]>{
  if(!validTerm(q)||brand&&!validBrand(brand))return []
+ if(fill){
+   if(brand||item||!sizedQuery(q))return []
+   const term=encodeURIComponent(q)
+   // A supplemental image never needs an unrelated option's bytes or a price.
+   const match=(row:Entry)=>!row.previewOnly&&!row.sharedImage&&
+     row.title.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')===q.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')
+   const market=await text('https://price.enuri.com/search?keyword='+term).catch(()=>'')
+   const choice=photoCandidates(q,'',market).filter(match)
+   if(choice.length===1){
+     const photos=await readPhotos(choice,picture)
+     if(photos.length)return photos
+   }
+   if(fill==='market')return []
+   const source=await text('https://goodbuy.im/search?q='+term).catch(()=>'')
+   const singles=photoCandidates(q,source,'').filter(row=>row.id&&match(row))
+   return singles.length===1?readPhotos(singles,picture):[]
+ }
  if(item){
    if(brand||!/^[1-9]\d{0,10}$/.test(item)||!searchableQuery(q))return []
    const found=singlePhoto(await text('https://goodbuy.im/product/'+item).catch(()=>''),q,item)

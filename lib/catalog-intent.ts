@@ -14,9 +14,62 @@ export function distinctAudience(q:string,title:string){
  const name=norm(title).replace(/(?:반려동물|강아지|고양이|아기|어린이)\s*(?:털|도사용|와함께|방지)/g,'')
  return audiences.some(p=>(p.test(flat(name))||p.test(name))&&!p.test(norm(q))&&!p.test(flat(q)))
 }
+// Compare the item named by the title, not the compatible host. A watch
+// strap may be filed under "watch", and "notebook" also means stationery.
+const watch=/워치|smartwatch|applewatch|galaxywatch|watchband|watchstrap|시계줄|(?:apple|애플)(?:[0-9]{2}mm)?(?:스포츠루프|sportloop)/
+const laptop=/노트북|랩톱|랩탑|laptop|notebook|맥북|macbook|갤럭시북/
+const strap=/스트랩|시계줄|워치줄|밴드|(?:스포츠|솔로|트레일|알파인|밀레니즈|밀레니즈형|브레이드)루프|strap|band|(?:sport|solo|trail|alpine|milanese)loop/
+const protector=/액정보호|보호필름|강화유리|스크린보호|보호유리|보호캡|보호케이스|보호커버|액정커버|screenprotector|temperedglass|protective(?:cap|case|cover)/
+const laptopPart=/메모리|(?:노트북|랩탑|랩톱)(?:용)?램|(?:ddr[345]|sodimm)|(?:laptop|notebook)(?:ram|memory)/
+const paperBinding=/스프링노트|링제본|스프링제본|제본노트|종이노트|공책|연습장|방안노트|(?:spring|spiral(?:bound)?|wirebound|lined|ruled|grid|paper)notebook|notebook(?:무지|유선노트|도트노트|줄노트|[ab][456]\d+매)/
+const stationery=/다이어리|플래너|diary|planner|줄노트|무지노트|문구용|필기용/
+function secondary(k:string){
+ if(watch.test(k)){
+   if(protector.test(k))return /(?:필름|보호캡|보호케이스|보호커버|강화유리)(?:기본)?(?:포함|증정|제공|동봉)/.test(k)?'bundle':'guard'
+   if(strap.test(k)){
+     if(!/전용|교체용|호환|replacement|compatible|본체미포함|본체제외|밴드만|스트랩만/.test(k)&&
+         /(?:밴드|스트랩|시계줄|루프|strap|band|loop)(?:기본)?(?:포함|증정|제공|동봉|included)|(?:gps|셀룰러|cellular|lte|블루투스|bluetooth).*(?:밴드|루프|band|loop)/.test(k))return 'bundle'
+     return 'strap'
+   }
+ }
+ if(laptop.test(k)){
+   if(paperBinding.test(k))return 'paper'
+   if(stationery.test(k))return 'diary'
+   // Memory beside CPU, screen, storage or an explicit "installed" label
+   // can simply describe the laptop. A socket or module alone cannot.
+   if(/sodimm|노트북용(?:메모리|램)|노트북(?:메모리|램)(?:단품|모듈)/.test(k)&&!/탑재|장착|기본제공|내장|포함/.test(k))return 'memory'
+   if(laptopPart.test(k)&&!/(?:lg|엘지)(?:그램|gram)|갤럭시북|맥북|macbook|thinkpad|젠북|ideapad|레노버요가|ssd|hdd|윈도우|windows|인치|ryzen|라이젠|intel|인텔|코어i|cpu|탑재|장착|기본제공|내장|포함|그래픽|[a-z]{2,4}[0-9]{3,4}[a-z][0-9]/.test(k))return 'memory'
+ }
+}
+// Expand only whole generic queries. A brand, model or other qualifier
+// continues through the original, stricter matching path.
+const secondaryTerms=[
+ {query:/^(?:스마트워치|smartwatch)(?:스트랩|밴드|시계줄|strap|band)$/,kind:'strap',alternatives:['스마트워치 스트랩','스마트워치 밴드']},
+ {query:/^(?:노트북|랩탑|랩톱|laptop|notebook)(?:용)?(?:램|메모리|ram|memory)$/,kind:'memory',alternatives:['노트북 메모리','노트북 램','laptop memory']},
+ {query:/^(?:스프링노트북?|(?:spring|spiral)notebook)$/,kind:'paper',alternatives:['스프링 노트','spring notebook','스프링 노트북']},
+ {query:/^(?:노트북|notebook)(?:다이어리|diary)$/,kind:'diary',alternatives:['노트북 다이어리','notebook diary']}
+]
+export function partSearch(query:string){
+ const q=flat(query)
+ return secondaryTerms.find(entry=>entry.query.test(q))
+}
+export function requestedPart(query:string,title:string){
+ const target=partSearch(query)
+ if(!target)return
+ const t=flat(title)
+ if(target.kind==='paper')return /스프링노트|(?:spring|spiral(?:bound)?)notebook/.test(t)&&!/스티커|케이스|파우치|커버|sticker|cover/.test(t)
+ return secondary(t)===target.kind&&!/스티커|보호필름|장식품|수납함|정리함|파우치|케이스|보관함|홀더|sticker|holder|carryingcase/.test(t)
+}
 export function accessoryIntent(query:string,title:string){
  const q=flat(query),t=flat(title)
  if(q.length<2||!t||q===t)return false
+ const item=secondary(t)
+ if(item){
+   const asked=secondary(q)
+   if(item==='bundle'&&!asked)return false
+   if(item!=='bundle'&&asked!==item&&(watch.test(q)||laptop.test(q)||/^(?:컴퓨터|computer|전자기기)$/.test(q)))return true
+   if(item===asked&&!extra.test(t)&&!kit.test(t))return false
+ }
  // Do not promote a compound with the opposite head noun, or an
  // accessory whose title merely lists compatible activities.
  const terms=norm(query).split(/\s+/).filter(v=>v.length>1)
@@ -47,6 +100,10 @@ export function catalogScore(query:string,title:string){
  if(!query||!title||title.length>200||banned.test(flat(title)))return 0
  const q=norm(query),t=norm(title),key=flat(q),text=flat(t)
  if(key.length<2||!text||!/[a-z가-힣]/.test(key))return 0
+ const requested=requestedPart(q,title)
+ if(requested!==undefined)return requested?54:0
+ if(/^(?:스마트워치|smartwatch|노트북|notebook|laptop)$/.test(key)&&
+    (watch.test(key)?watch.test(text):laptop.test(text))&&accessoryIntent(q,title))return -1
  const parts=q.split(/\s+/).filter(Boolean)
  // Require full model and dimension tokens. AB123 is different from
  // AB123X or AB123-2. Do not collapse decimals or discard variant suffixes.

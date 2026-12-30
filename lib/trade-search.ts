@@ -2,21 +2,21 @@ import {searchProbe} from './reach.ts'
 import {accessoryIntent,distinctAudience,catalogScore} from './catalog-intent.ts'
 import {sectionFor,subSection,searchPage} from './reach.ts'
 import {merchandiseTerms,broadGoods,nonDeviceIntent,productType,typeScore} from './query-intent.ts'
-import {aisleSearch} from './aisle-search.ts'
+import {aisleSearch,fruitQuery} from './aisle-search.ts'
 import {goodsCategory,goodsTerms} from './goods.ts'
 import {modelSearch,equipmentMatches,normalizeModelQuery,equipmentSelection} from './equipment.ts'
-import {pendingCheck,type PendingCheck} from './check-queue.ts'
+import {isolatedFailure,pendingCheck,type PendingCheck} from './check-queue.ts'
 import {priceBands} from './price-filter.ts'
 import {equipmentSources,searchEquipment,type EquipmentData} from './equipment-search.ts'
 import {validTerm} from './finder.ts'
-import {listingPhotoIndex,type ListingPhoto} from './listing-photo.ts'
+import {domePhotoAsset,listingPhotoIndex,supplierPhotos,type ListingPhoto} from './listing-photo.ts'
 import {catalogHistory,optionText,selectedOffer,selectedOptionTotal} from './coupang.ts'
 import {encodeKorean} from './kr-codec.ts'
 import {decodeText,listingCount,privateQuery,searchableQuery,type Match} from './live.ts'
 import {relevantTitle} from './deal-mode.ts'
 
 type Read=(url:string)=>Promise<string>
-type IO={wide?:boolean;text:Read;json:(url:string,body?:Record<string,unknown>)=>Promise<unknown>}
+type IO={wide?:boolean;supplierOnly?:boolean;text:Read;json:(url:string,body?:Record<string,unknown>)=>Promise<unknown>}
 type TradeListing=Match&{wholesale?:boolean;minOrder?:number}
 type IssueCode='blocked'|'limit'|'timeout'|'format'|'unavailable'|'unverified'|'empty'
 export type TradeIssue={source:string;code:IssueCode;http?:number;partial?:boolean}
@@ -67,6 +67,16 @@ function checkPage(html:string){
 const noResults=/(?:검색\s*결과|검색된\s*상품|검색하신\s*상품)(?:가|이)?\s*(?:없|0\s*건)/
 const dome='https://www.domeggook.com'
 const good='https://goodbuy.im'
+const marketWords=new Map([
+ ['pork','돼지고기'],['pork belly','삼겹살'],['beef','소고기'],['beef brisket','양지'],['brisket','양지'],
+ ['dakgalbi','닭갈비'],['dak galbi','닭갈비'],['chicken breast','닭가슴살'],['meat','육류']
+])
+// Limit OCR spacing corrections to known compound words. Keep named cuts,
+// species, brands, weights and any other qualifiers in the search query.
+const compounds=new RegExp([
+ '돼지고기','소고기','쇠고기','닭고기','오리고기','양고기','닭갈비','닭가슴살','닭다리','닭날개','삼겹살',
+ '양지머리','양지','차돌박이','갈비살','돈육','우육','육류','축산물','종이컵','키친타월'
+].map(word=>[...word].join(' *')).join('|'),'g')
 // Correct only common split words. Never concatenate arbitrary numbers or
 // strip private-query markers to make an invalid search pass validation.
 export function normalizeTradeQuery(raw:string){
@@ -77,6 +87,10 @@ export function normalizeTradeQuery(raw:string){
    .replace(/레고(?=\d{4,6}(?!\d))/g,'레고 ').replace(/\bLEGO(?=\d{4,6}(?!\d))/gi,'LEGO ')
    .replace(/의\s+류/g,'의류').replace(/신\s+발/g,'신발').replace(/운\s*동\s*화/g,'운동화')
    .replace(/블\s*[럭록]/g,'블록').replace(/티\s+셔츠/g,'티셔츠')
+   .replace(compounds,s=>s.replaceAll(' ',''))
+ const phrase=q.replace(/\s*\d+(?:\.\d+)?\s*(?:kg|g)$/i,'')
+ const name=marketWords.get(phrase.toLowerCase())
+ if(name)q=name+q.slice(phrase.length)
  // Translate known whole names only. Preserve all sizes, model suffixes
  // and qualifiers. Unknown brands and free text are never discarded.
  q=q.replace(/^(?:nongshim +)?shin[- ]*(?:ramyun|ramyeon|ramen)(?=$| +\d)/i,'신라면')
@@ -129,11 +143,17 @@ function relevant(q:string,title:string){
  if(unit.test(q)&&!unit.test(title))return false
  return relevantTitle(q,title)
 }
-function pack(title:string){
- const value=title.normalize('NFKC').toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g,'$1')
- if(/\d,\d|\d{6,}\s*(?:개|봉|매|마리|팩|병|캔|통|입|장|박스|컵)|\d+\.\d+\s*(?:개|봉|마리|팩|병|캔|통|입|장|박스|컵)/.test(value))return
+function pack(title:string,q:string){
+ let value=title.normalize('NFKC').toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g,'$1')
+ if(/포장\s*(?:박스|상자)/.test(q)){
+   // The carton itself is for sale here. A printed L × W × H in mm/cm
+   // describes its dimensions and is not a multiplier of the order.
+   value=value.replace(/(?:포장용?|골판지|택배)\s*(박스|상자)/g,'포장재')
+     .replace(/\b\d{1,4}\s*[x×*]\s*\d{1,4}\s*[x×*]\s*\d{1,4}\s*(?:mm|cm)\b/g,' ')
+ }
+ if(/\d,\d|(?:\d{6,}|\d+\.\d+)\s*(?:개|봉|매|마리|팩|병|캔|통|입|장|박스|컵|켤레|벌|권|줄|자루|갑)/.test(value))return
  if(/[~+～]|혼합|골라담|세트|택일|종중|개씩|박스당|이상\s*(구매|주문)|\d+\s*[-/]\s*\d+/.test(value))return
- const nums=[...value.matchAll(/(\d{1,5})\s*(?:개입|봉지|마리|묶음|개|봉|팩|병|캔|통|포|입|박스|매|장|컵|롤|과|정|쌍|개들이)(?![가-힣])/g)]
+ const nums=[...value.matchAll(/(\d{1,5})\s*(?:개입|봉지|마리|묶음|개|봉|팩|병|캔|통|포|입|박스|매|장|컵|롤|과|정|쌍|개들이|켤레|벌|권|줄|자루|갑)(?![가-힣])/g)]
  // One unambiguous purchase unit per listing. Do not multiply two counts
  // (e.g. rolls per pack and packs per carton) into a guessed case size.
  if(nums.length>1||/\d\s*[*×x]\s*\d+\s*(?:kg|g|ml|l)/.test(value))return
@@ -149,14 +169,20 @@ function pack(title:string){
  return count
 }
 
+// Capture only the leading thumbnail inside a link to this same listing.
+// Never parse the onerror placeholder as a fallback image.
+function supplierThumb(main:string,id:string){
+ const link=main.match(/^[1-9]\d{3,11}"[^<>]{0,150}>\s*<a href="\/(\d+)(?:\?from=lstGen)?"(?: target="_blank")? class="thumb">\s*<img src="([^"<>]{1,200})"(?: alt="상품이미지")?(?: title="상품이미지")?(?: onerror="this\.src = 'https:\/\/cdn1\.domeggook\.com\/image\/item\/img_notExist330\.gif'")?\s*\/?>\s*<\/a>/)
+ if(link&&link[1]===id&&main.split('class="thumb"').length===2&&main.split('class="title"').length===2&&domePhotoAsset(link[2]))return link[2]
+}
 // Parse only visible, fixed-price, public listings. Keep one seller block
 // together. Shipping amounts, range prices and member quotes never qualify.
-export function supplierListings(q:string,html:string,now=Date.now()):TradeListing[]{
+export function supplierListings(q:string,html:string,now=Date.now(),photos?:ListingPhoto[]):TradeListing[]{
  if(!validTerm(q)||html.length>4500000)return []
- const rows:TradeListing[]=[]
+ const rows=new Map<string,TradeListing>(),conflicts=new Set<string>()
  for(const card of html.split(/<li\s+id="li(?=\d+")/).slice(1,101)){
    const id=card.match(/^([1-9]\d{3,11})"/)?.[1]
-   if(!id||rows.some(r=>r.url===dome+'/'+id))continue
+   if(!id)continue
    // An incomplete product card must not borrow a price or quantity
    // from a following ad, recommendation or shipping block.
    const main=card.split(/<ul\s+class="subinfo"|<\/li\s*>|<li[\s>]/,1)[0]
@@ -164,18 +190,24 @@ export function supplierListings(q:string,html:string,now=Date.now()):TradeListi
    const link=main.match(/<a href="\/(\d+)(?:\?from=[\w-]+)?"[^>]{0,180}class="title">([^<]{2,180})<\/a>/)
    if(!link||link[1]!==id)continue
    const title=decodeText(link[2])
-   if(privateQuery(title)||!relevant(q,title)||prohibited.test(title))continue
+   if(privateQuery(title)||!relevant(q,title)||prohibited.test(title)||
+      /소매(?:전용|만)|도매(?:가)?(?:아님|불가|문의)|별도문의|회원할인|카드할인|예약판매|견적문의|렌탈|렌털|대여/.test(title.replace(/\s+/g,'')))continue
    const price=main.match(/<div class="amt">\s*<b>([1-9]\d{0,2}(?:,\d{3}){0,2}|[1-9]\d{3,7})<\/b>\s*원\s*<\/div>/)
    const qty=main.match(/<div class="unitQty">\s*(?:낱개구매가능|최소\s*<b>([1-9]\d{0,3})<\/b>\s*개)\s*<\/div>/)
    if(!price||!qty||main.split('class="amt"').length!==2||main.split('class="unitQty"').length!==2)continue
-   const per=pack(title)
+   const per=pack(title,q)
    if(!per)continue
    const min=Number(qty[1]||1),amount=Number(price[1].replace(/,/g,''))*min,quantity=min*per
    if(amount>99999999||quantity>9999)continue
-   rows.push({seller:'도매꾹',provider:'도매꾹',title,url:dome+'/'+id,amount,quantity,shipping:null,checkedAt:now,
+   const prior=rows.get(id)
+   if(prior&&(prior.title!==title||prior.quantity!==quantity||prior.amount!==amount))conflicts.add(id)
+   const src=photos&&supplierThumb(main,id)
+   if(src)photos?.push({provider:'도매꾹',id,title,quantity,src})
+   rows.set(id,{seller:'도매꾹',provider:'도매꾹',title,url:dome+'/'+id,amount,quantity,shipping:null,checkedAt:now,
      wholesale:true,minOrder:quantity,note:per===1?'최소 '+min+'개':'최소 '+min+'묶음 · 묶음당 '+per+'개'})
  }
- return rows
+ for(const id of conflicts)rows.delete(id)
+ return [...rows.values()]
 }
 
 // A current price for the exact listing does not prove what one piece
@@ -233,6 +265,7 @@ type Candidate={explicit?:boolean;referenceOnly?:boolean;name:string;count:numbe
 // These words are only discovery hints, never price, count or stock evidence.
 function terms(term:string){
  if(/^(봉지|봉|컵)?라면$/.test(term))return [term,'신라면','진라면','열라면']
+ if(fruitQuery(term)&&!/[0-9]/.test(term))return [term,term+' 과일']
  if(term==='생수')return [term,'생수 500ml','생수 2L']
  if(term==='계란')return [term,'계란 30구']
  const aisle=aisleSearch(term)
@@ -240,6 +273,25 @@ function terms(term:string){
  const alternatives=productType(term)==='goods'?goodsTerms(term).filter(t=>validTerm(t)&&!privateQuery(t)).slice(0,2):[]
  if(alternatives.length)return alternatives
  return [term]
+}
+// Expand only genuine category searches. A related cut from a supplier
+// still has to match the original query and pass the full listing checks.
+const supplierAlternatives=new Map([
+ ['육류',['돼지고기','소고기','닭고기']],['축산물',['돼지고기','소고기','닭고기']],
+ ['돼지고기',['한돈','돈육','삼겹살']],['소고기',['쇠고기','한우','우육']],
+ ['쇠고기',['소고기','한우']],['돈육',['돼지고기','한돈']],['우육',['소고기','한우']],
+ ['양지',['소고기 양지','양지머리']],['닭갈비',['춘천닭갈비','닭 갈비']],
+ ['닭고기',['닭가슴살','닭다리']],['오리고기',['오리로스']],['달걀',['계란']],['계란',['달걀']],
+ ['포장박스',['포장상자','골판지박스']],['포장상자',['포장박스','골판지박스']]
+])
+function supplierTerms(term:string){
+ const probes=terms(term)
+ const alternatives=supplierAlternatives.get(term)
+ if(alternatives)probes.push(...alternatives)
+ // The supplier's title index may handle a compound name differently
+ // with and without spaces. Never join numeric/model tokens.
+ if(/^[가-힣]+(?: [가-힣]+){1,3}$/.test(term))probes.push(term.replaceAll(' ',''))
+ return [...new Set([term,...probes])].filter(validTerm).slice(0,4)
 }
 function collect(hints:TradeCandidate[],choices:Map<string,Candidate>,html:string,q:string,wholesale:boolean,index:ReturnType<typeof listingPhotoIndex>,identities:Map<string,string|null>,selected:readonly string[],wide:boolean){
  const category=productType(q)==='goods'?goodsCategory(q):''
@@ -472,14 +524,26 @@ export async function tradeSearch(term:string,io:IO,wholesale:boolean,focus?:str
       issue.code===prior.code&&(prior.partial&&!issue.partial||!prior.http&&issue.http))issues.set(issue.source,issue)
  }
  if(device&&!wholesale){
+   const failures=new Map<string,number>()
    const result=await searchEquipment(q,async url=>{
      const html=await io.text(url)
      checkPage(html)
      return html
-   },(name,err)=>report(failure(name,err)),focus)
+   },(name,err)=>{
+     const issue=failure(name,err)
+     if(issue.code!=='empty'&&issue.code!=='unverified')failures.set(name,(failures.get(name)||0)+1)
+     report(issue)
+   },focus)
    const {rows,cards,previous}=result
    const states=[...issues.values()].filter(s=>!['empty','unverified'].includes(s.code)||!rows.some(r=>r.provider===s.source))
-   const blocked=states.filter(s=>!['empty','unverified'].includes(s.code)).map(s=>s.source)
+   // One broken listing need not suppress checks of unrelated IDs. Require
+   // independent detail evidence from this supplier in this batch. Keep
+   // the failure visible, never retry this listing or soften a refusal.
+   for(const issue of states){
+     if(isolatedFailure(issue)&&failures.get(issue.source)===1&&
+        [...rows,...previous].some(r=>r.provider===issue.source))issue.partial=true
+   }
+   const blocked=states.filter(s=>!s.partial&&!['empty','unverified'].includes(s.code)).map(s=>s.source)
    return {rows,blocked,sources:equipmentSources.filter(name=>!focus||focus.split(',').some(id=>id.startsWith(name+':'))),equipment:{cards,previous},...(result.pending?.length?{pending:result.pending}:{}),...(states.length?{issues:states}:{})}
  }
  const requested=focus?equipmentSelection(focus):[]
@@ -488,18 +552,19 @@ export async function tradeSearch(term:string,io:IO,wholesale:boolean,focus?:str
  const pending:PendingCheck[]=[]
  const hints:TradeCandidate[]=[]
  const photos:ListingPhoto[]=[]
+ const supplierPictures:ListingPhoto[]=[]
  const jobs:{name:string;run:()=>Promise<TradeListing[]>}[]=[]
- if(wholesale&&!focus)for(const word of terms(search))jobs.push({name:'도매꾹',run:async()=>{
+ if(wholesale&&!focus)for(const word of supplierTerms(search))jobs.push({name:'도매꾹',run:async()=>{
    const url=domeURL(word)
    if(!url)throw Error('unsupported query')
    const html=await io.text(url)
    checkPage(html)
    if(!html.includes('도매꾹')||!/검색\s*결과/.test(html))throw Error('format')
-   const rows=supplierListings(q,html)
+   const rows=supplierListings(q,html,Date.now(),supplierPictures)
    if(!rows.length)report({source:'도매꾹',code:html.includes('class="amtqty')?'unverified':noResults.test(html)?'empty':'format'})
    return rows
  }})
- jobs.push({name:'굿Buy',run:()=>related(hints,photos,q,search,io.text,wholesale,report,pending,selected,io.wide)})
+ if(!wholesale||!io.supplierOnly)jobs.push({name:'굿Buy',run:()=>related(hints,photos,q,search,io.text,wholesale,report,pending,selected,io.wide)})
  const results=await Promise.allSettled(jobs.map(j=>j.run()))
  const seen=new Map<string,TradeListing>(),conflicts=new Set<string>()
  for(const [i,r] of results.entries()){
@@ -513,6 +578,7 @@ export async function tradeSearch(term:string,io:IO,wholesale:boolean,focus?:str
    }
  }
  const rows=[...seen.values()].filter(r=>!conflicts.has(r.url))
+ photos.push(...supplierPhotos(rows,supplierPictures))
  const sources=[...new Set(jobs.map(j=>j.name))]
  const states=sources.flatMap(s=>{
    const issue=issues.get(s)

@@ -5,7 +5,7 @@ import {relevantTitle} from './deal-mode.ts'
 import {restrictedPrice} from './coupang.ts'
 import {tenListing} from './ten-offer.ts'
 import {tenHints} from './equipment-extra.ts'
-import {tenDirectory} from './ten-directory.ts'
+import {tenDetailPhoto,tenDirectory} from './ten-directory.ts'
 import {discoveryTerms} from './reach.ts'
 import {accessoryIntent,distinctAudience} from './catalog-intent.ts'
 import {tenPhotoID} from './listing-photo.ts'
@@ -277,7 +277,11 @@ export async function alternateMarket(q:string,read:(url:string)=>Promise<string
      if(device||single&&!matchPack(item.title,item.title))return fixedPrice(html,item,Date.now(),device)
      const row=tenPrice(html,item.title,item.url)
      if(row?.title!==item.title||!row.evidence?.stock||!row.evidence.order)return
-     return row
+     // Seeded groceries and household searches skip the broad catalogue
+     // review. Reuse this same detail response for a SKU-verified pack image.
+     // Conflicting revisions must not suppress the independently checked price.
+     const thumbnail=tenDetailPhoto(html,row.title,row.url)
+     return thumbnail&&(!item.thumbnail||thumbnail===item.thumbnail)?{...row,thumbnail}:row
  },()=>stopped||Date.now()>=deadline)
  const rows:Verified[]=checked.flatMap(row=>row?[row]:[])
  if(!rows.length&&jobs.length&&!stopped)report(seller,Error('unverified'))

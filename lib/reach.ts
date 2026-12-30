@@ -1,3 +1,4 @@
+import {foodRelation} from './aisle-search.ts'
 import {marketSections} from './market-sections.ts'
 import {accessoryIntent,catalogScore,distinctAudience} from './catalog-intent.ts'
 import {goodsTerms,goodsCategory,exactGoods} from './goods.ts'
@@ -98,7 +99,7 @@ export function directoryCandidates(q:string){
  const photos=listingPhotoIndex()
  const strong=new Set<string>(),children=new Set<string>()
  function put(item:Entry){
-   if(!candidateLink(item)||!item.name||item.name.length>200||privateQuery(item.name))return
+   if(!candidateLink(item)||!item.name||foodRelation(q,item.name)==='outside'||item.name.length>200||privateQuery(item.name))return
    const prev=entries.get(item.url)
    if(prev&&(prev.name!==item.name||prev.thumbnail&&item.thumbnail&&prev.thumbnail!==item.thumbnail))conflicts.add(item.url)
    else if(!prev||!prev.thumbnail)entries.set(item.url,item)
@@ -133,6 +134,12 @@ export function directoryCandidates(q:string){
  const justBrand=maker&&compact(maker)===compact(q)
  const model=equipmentModel(q)
  function classify(title:string){
+   // Respect catalogue exclusions (sold out, rental, etc.) even when a
+   // compound such as 계란찜기 needs splitting to match the family name.
+   if(foodRelation(q,title)==='tool'){
+     const labeled=title.replace(/계\s*란|달\s*걀/g,' 계란 ')
+     return catalogScore('계란',labeled)?-1:0
+   }
    const values=terms.map(term=>catalogScore(term,title))
    const score=Math.max(0,...values)
    if(!score)return values.includes(-1)?-1:0
@@ -146,13 +153,28 @@ export function directoryCandidates(q:string){
    return score
  }
  function apply(data:TradeResults){
+   // An equipment page may expose only schema titles for a brand query,
+   // then return a fully captioned tile for the same SKU on a model query.
+   // Fill the seller's own listing image before indexed rows are excluded
+   // from the secondary directory. Never copy across IDs, names or variants.
+   for(const card of data.equipment?.cards||[]){
+     if(card.provider!=='텐바이텐')continue
+     const entry=entries.get(card.url)
+     if(conflicts.has(card.url)||entry&&(entry.name!==card.title||
+         entry.thumbnail&&card.thumbnail&&entry.thumbnail!==card.thumbnail)){
+       delete card.thumbnail
+       continue
+     }
+     if(!card.thumbnail&&entry?.thumbnail&&entry.source===card.provider&&
+       (!card.examinedAt||card.reason==='구매 조건·옵션 확인 필요'))card.thumbnail=entry.thumbnail
+   }
    const indexed=new Set([...(data.equipment?.cards||[]).map(c=>c.url),...data.rows.map(d=>d.listing?base+'/product/'+d.listing:d.url)])
    const display=new Map<string,TradeCandidate>(),extras:TradeCandidate[]=[],special=new Map<string,TradeCandidate>()
    const scores=new Map<string,number>()
    const key=(c:TradeCandidate)=>c.source+'|'+c.name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
    for(const c of data.candidates||[]){
-     if(!candidateLink(c)||conflicts.has(c.url)||indexed.has(c.url))continue
-     if(terms.some(term=>accessoryIntent(term,c.name))){extras.push({...c,reason:'related'});continue}
+     if(!candidateLink(c)||foodRelation(q,c.name)==='outside'||conflicts.has(c.url)||indexed.has(c.url))continue
+     if(foodRelation(q,c.name)==='tool'||terms.some(term=>accessoryIntent(term,c.name))){extras.push({...c,reason:'related'});continue}
      if(distinctAudience(q,c.name)){special.set(key(c),{...c,reason:'specialized'});continue}
      display.set(key(c),c)
    }

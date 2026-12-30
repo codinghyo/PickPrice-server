@@ -74,7 +74,7 @@ async function products(text: Read) {
   return rows
 }
 
-function price(page: string, item: Product, q: string, count: number, branded: boolean): Match | null {
+function price(page: string, item: Product, q: string, count: number, branded: boolean, withPhoto = false): (Match & {thumbnail?: string}) | null {
   const canonical = origin + '/product/' + item.slug + '/' + item.id + '/'
   const html = page.replace(/<!--[\s\S]*?-->/g, '')
   const data = html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/i)?.[1]
@@ -113,34 +113,47 @@ function price(page: string, item: Product, q: string, count: number, branded: b
 
   const policy = fields.get('배송비(실결제금액 기준)') || ''
   const terms = statedFee(policy,amount)
-  const row = { seller: '농심몰', provider: '농심몰', title, amount, quantity: count, checkedAt: Date.now(), url: detail + item.id }
+  const thumbnail = withPhoto ? officialHero(html,product) : undefined
+  const row = { seller: '농심몰', provider: '농심몰', title, amount, quantity: count, checkedAt: Date.now(), url: detail + item.id, ...(thumbnail ? {thumbnail} : {}) }
   const evidence = {stock:'재고 있음 · 품절 표시 없음',order:'최소 주문 1 · 옵션 선택 불필요 · 비회원 주문 가능'}
   if (!terms || offer.shippingDetails!==undefined && domesticShipping(offer)!==terms.shipping) return { ...row, evidence, shipping: null }
   return { ...row, evidence:{...evidence,shipping:terms.basis}, shipping:terms.shipping }
 }
 
-// Product slugs locate candidate packs only. The detail validator still
-// checks the exact brand, variant, weight, count, stock and order terms.
-export async function martPacks(q:string,text:Read,partial:()=>void){
+// A gallery can include extra product views after the main image. Never
+// promote those, or an OG image from an unrelated advertisement. The hero
+// itself must point at the same product by both title and image URL.
+function officialHero(source:string,product:{image?:unknown;name:string}){
+  const first=Array.isArray(product.image)?product.image[0]:product.image
+  if(!officialPackPhoto(first))return
+  const tags=source.match(/<meta property="og:image"[^>]{1,450}>/gi)
+  if(tags?.length!==1||!tags[0].includes(' content="'+first+'"'))return
+  const hero=source.match(/<img\b[^>]{1,1024}\bclass="BigImage\s*"[^>]{0,250}>/gi)
+  if(hero?.length!==1)return
+  const src=hero[0].match(/\ssrc="([^"]{1,230})"/i)?.[1]
+  const alt=hero[0].match(/\salt="([^"]{1,210})"/i)?.[1]
+  if(!alt||decodeText(alt)!==product.name+' - 농심몰'||(src!==first&&src!==first.slice(6)))return
+  return first
+}
+
+// The dedicated bundle comparison still excludes singles. The product
+// list can use the same bounded set of up to three detail checks for both.
+// Validate the exact brand, variant, weight, count, stock and order terms
+// regardless of whether a representative photo could be verified.
+export async function martPacks(q:string,text:Read,partial:()=>void,includeSingle=false){
   if(!/^농심\s/.test(q)||privateQuery(q)||!sizedQuery(q))return []
   const prefix=indexKey(q).replace(/^농심/,'')
   if(!/[가-힣]\d+(?:g|ml|l|kg)$/.test(prefix))return []
   const options=(await products(text)).flatMap(item=>{
     if(!item.key.startsWith(prefix))return []
     const count=item.key.slice(prefix.length)
-    return /^[1-9]\d{0,2}$/.test(count)&&Number(count)>1?[{item,count:Number(count)}]:[]
+    return /^[1-9]\d{0,2}$/.test(count)&&(includeSingle||Number(count)>1)?[{item,count:Number(count)}]:[]
   }).sort((a,b)=>a.count-b.count)
   const results=await Promise.allSettled(options.slice(0,3).map(async({item,count})=>{
     const html=await text(detail+item.id)
-    const row=price(html,item,q,count,true)
+    const row=price(html,item,q,count,true,true)
     if(!row)return
-    // Use the actual pack image only if the same product schema, canonical
-    // seller link, visible title and OpenGraph photo all agree.
-    const source=html.replace(/<!--[\s\S]*?-->/g,'')
-    const schema=JSON.parse(source.match(/<script type="application\/ld\+json">([^<]+)<\/script>/i)?.[1]||'{}')
-    const img=Array.isArray(schema.image)&&schema.image.length===1?schema.image[0]:undefined
-    const ok=typeof img==='string'&&officialPackPhoto(img)&&source.includes('<meta property="og:image" content="'+img+'"')
-    return {...row,...(ok?{thumbnail:img as string}:{}),productName:q,productId:item.id}
+    return {...row,productName:q,productId:item.id}
   }))
   return results.flatMap(result=>{
     if(result.status==='rejected'){partial();return []}

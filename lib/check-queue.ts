@@ -1,3 +1,4 @@
+import {warnedPartner} from './partner-warning.ts'
 import {accepted} from './live.ts'
 import {currentQuote} from './value.ts'
 import {equipmentSelection} from './equipment.ts'
@@ -32,8 +33,11 @@ export function nextChecks(jobs:readonly PendingCheck[],range:PriceRange,preferr
  })
  return ranked.sort((a,b)=>a.rank-b.rank).slice(0,4).map(x=>x.job)
 }
+export function isolatedFailure(i:TradeIssue){
+ return i.code==='unavailable'&&[404,410,500,502,503].includes(i.http??0)
+}
 export function prevented(issues:TradeIssue[]=[]){
- return new Set(issues.filter(i=>!(i.partial&&i.code==='timeout')&&!['empty','unverified'].includes(i.code)).map(i=>i.source))
+ return new Set(issues.filter(i=>!(i.partial&&(i.code==='timeout'||isolatedFailure(i)))&&!['empty','unverified'].includes(i.code)).map(i=>i.source))
 }
 const keyFor=(url:string,provider:string)=>equipmentOption({url,provider})
 // A continuation can fill in the original listing only. Keep every unrelated
@@ -48,7 +52,10 @@ export function mergeChecks(base:TradeResults,reply:TradeResults,jobs:readonly P
  for(const issue of reply.issues||[]){
    if(['empty','unverified'].includes(issue.code))continue
    const prev=issues.findIndex(i=>i.source===issue.source)
-   if(prev>=0)issues[prev]=issue
+   // Continuations are part of the same search. Don't keep calling a
+   // provider returning an isolated server error in every batch.
+   if(prev>=0)issues[prev]=issue.partial&&isolatedFailure(issue)&&isolatedFailure(issues[prev])?
+     {...issue,partial:false}:issue
    else issues.push(issue)
  }
  const blocked=prevented(issues)
@@ -74,10 +81,11 @@ export function mergeChecks(base:TradeResults,reply:TradeResults,jobs:readonly P
    return acknowledged.has(id)&&(!base.equipment&&source.provider==='굿Buy'||source.title===expected.get(id))&&
      !source.wholesale&&!!id
  }
- const rows=[...base.rows]
+ const cautions=new Set(cards?.filter(warnedPartner).map(c=>c.url))
+ const rows=base.rows.filter(r=>!cautions.has(r.url))
  const priced=new Set<string>()
  for(const row of reply.rows){
-   if(!checked(row)||!accepted(row)||!currentQuote(row,now)||rows.some(r=>r.url===row.url||offerOption(r)===offerOption(row)))continue
+   if(cautions.has(row.url)||!checked(row)||!accepted(row)||!currentQuote(row,now)||rows.some(r=>r.url===row.url||offerOption(r)===offerOption(row)))continue
    priced.add(offerOption(row))
    rows.push(row)
  }

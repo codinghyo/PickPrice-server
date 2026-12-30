@@ -1,3 +1,4 @@
+import {partnerCaution} from './partner-warning.ts'
 import {restrictedPrice} from './coupang.ts'
 import {matchPack,sizedQuery,type Match} from './live.ts'
 
@@ -36,7 +37,7 @@ export function pantryLinks(q:string,html:string,count?:number){
 export function pantryPrice(q:string,url:string,html:string,now=Date.now()):Match|null{
  if(!/^https:\/\/20percent\.co\.kr\/i\/\d{5,15}$/.test(url))return null
  const title=html.match(/<h1>([^<>]{2,170})<\/h1>/)?.[1]
- if(!title)return null
+ if(!title||partnerCaution(html))return null
  const quantity=pantryQuantity(q,title)
  const hit=html.match(/<meta name="description" content="[^"]{0,180}?지금 ([0-9,]+)원\((\d{1,2})월 (\d{1,2})일 (\d{1,2})시 확인\)/)
  if(!hit||!quantity)return null

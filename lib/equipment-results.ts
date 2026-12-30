@@ -1,3 +1,4 @@
+import {warnedPartner} from './partner-warning.ts'
 import {footwearLinkOK,footwearQuery} from './footwear.ts'
 import {isGmarketLink} from './gmarket.ts'
 import {sameAlternateOption} from './alternate-market.ts'
@@ -41,7 +42,9 @@ export function equipmentGroupKey(title:string,source:{url:string;provider:strin
    // Peripherals can share one model heading across unlabelled colours
    // or switch types. Keep those IDs selectable and checkable separately.
    const unspecifiedPhone=/(?:갤럭시|galaxy|아이폰|iphone)/i.test(title)&&!/(?:^|\s)\d+\s*(?:GB|TB)(?![a-z])/i.test(title)
-   const ambiguous=footwearQuery(title)||unspecifiedPhone||/마우스|키보드|mouse|keyboard/i.test(title)&&
+   // A watch model alone does not imply a shared band, case or connection option.
+   const watch=/워치|(?:smart|galaxy|apple)\s*watch/i.test(title)
+   const ambiguous=footwearQuery(title)||unspecifiedPhone||watch||/마우스|키보드|mouse|keyboard/i.test(title)&&
      !/블랙|화이트|그래파이트|핑크|실버|블루|검정색|흰색|청축|적축|갈축|저소음축|\b(?:black|white|graphite|pink|silver|blue)\b/i.test(title.replaceAll('블루투스',''))
    return 'equipment:'+JSON.stringify([id,model&&!ambiguous?'':origin])
 }
@@ -52,6 +55,7 @@ export function equipmentGroups(term:string,deals:readonly Deal[],catalog?:Equip
  const groups=new Map<string,ProductGroup & {equipment:EquipmentInfo}>()
  const linked=new Map<string,EquipmentCard>()
  const cards=catalog?.cards||[]
+ const cautions=new Set(cards.filter(warnedPartner).map(c=>c.url))
  for(const card of cards){
    if(!card.sameOption||card.provider!=='텐바이텐'||!equipmentOption(card))continue
    const target=cards.find(c=>c.url===card.sameOption&&c.provider==='굿Buy')
@@ -72,7 +76,7 @@ export function equipmentGroups(term:string,deals:readonly Deal[],catalog?:Equip
    return value
  }
  for(const d of deals){
-   if(!d||d.kind!=='unknown'||d.quantity!==1||!currentQuote(d,now)||!accepted({...d,shipping:null}))continue
+   if(!d||cautions.has(d.url)||d.kind!=='unknown'||d.quantity!==1||!currentQuote(d,now)||!accepted({...d,shipping:null}))continue
    const primary=d.provider==='레이저몰'?cards.filter(c=>c.provider==='굿Buy'&&c.title===d.title):[]
    if(d.provider==='레이저몰'&&primary.length!==1)continue
    const g=group(d.title,primary[0]||d)
@@ -88,7 +92,7 @@ export function equipmentGroups(term:string,deals:readonly Deal[],catalog?:Equip
    else if(g.deals[index].amount>d.amount)g.deals[index]=d
  }
  for(const r of catalog?.previous||[]){
-   if(!r||r.quantity!==1||!accepted({...r,reason:undefined})||r.checkedAt>now||now-r.checkedAt>7*86400000)continue
+   if(!r||cautions.has(r.url)||r.quantity!==1||!accepted({...r,reason:undefined})||r.checkedAt>now||now-r.checkedAt>7*86400000)continue
    const model=verifiedModel(r)
    if(!model||equipmentCondition(r.title))continue
    const g=group(r.title,r)

@@ -10,7 +10,7 @@ import {equipmentExtra} from './equipment-extra.ts'
 import {privateQuery,type Match} from './live.ts'
 import {currentQuote} from './value.ts'
 
-export type EquipmentCard={choices?:string[];basePrice?:{amount:number;checkedAt:number};fixedUnit?:{amount:number;at:number};sameOption?:string;title:string;provider:string;url:string;checkedAt:number;examinedAt?:number;reason?:string;thumbnail?:string;specs?:{label:string;value:string}[]}
+export type EquipmentCard={photoTarget?:string;choices?:string[];basePrice?:{amount:number;checkedAt:number};fixedUnit?:{amount:number;at:number};sameOption?:string;title:string;provider:string;url:string;checkedAt:number;examinedAt?:number;reason?:string;thumbnail?:string;specs?:{label:string;value:string}[]}
 export type EquipmentData={cards:EquipmentCard[];previous:Match[]}
 type Read=(url:string)=>Promise<string>
 type Report=(source:string,reason:unknown)=>void
@@ -109,8 +109,12 @@ export async function searchEquipment(q:string,read:Read,report:Report,focus?:st
          const card=cards.get(url)
          if(card?.thumbnail&&(!matchesDetailPhoto(html,card.thumbnail)||
              /(?:불일치|복수 모델|선택 옵션과|옵션 선택 상태)/.test(reason||'')))delete card.thumbnail
+         if(card&&!card.thumbnail&&(offer||reason)){
+           const portrait=photos.ownPortrait(id,name,html,reason)
+           if(portrait)card.thumbnail=portrait
+         }
          if(card&&!card.thumbnail&&!/(?:불일치|복수 모델|선택 옵션과|옵션 선택 상태)/.test(reason||'')){
-           const primary=photos.defaultPhoto(id,name,html)
+           const primary=photos.defaultPhoto(id,name,html)||photos.selectedPhoto(id,name,html)
            if(primary)card.thumbnail=primary
          }
          if(offer&&equipmentMatches(q,offer.title)){

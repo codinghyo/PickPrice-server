@@ -205,18 +205,30 @@ export function marketSuggestions(html:string,q:string):{title:string;image:stri
    const id=string(p.id),thumb=object(p.thumbnail)
    if(!name||!available(p)||!string(thumb.altText)||normalized(string(thumb.altText))!==normalized(name))continue
    const options=list(p.purchaseOptions)
-   const chosen=options.find(v=>v.modelId===id&&string(v.optionName)===string(p.condiName))
+   let chosen=options.find(v=>v.modelId===id&&string(v.optionName)===string(p.condiName))
    if(options.length&&!chosen)continue
    const value=string(p.condiName)
-   if(option(value)>1)continue
-   const title=variantTitle(name,option(value)?'':value)
+   const split=option(value)>1
+   let target=id
+   if(split){
+     // The family hero is a pack. Only a separately identified single with
+     // its own picture can illustrate the single-unit search. No price copy.
+     if(!chosen||chosen.thumbnail!==thumb.imageUrl||!sizedQuery(q)||!sameIdentity(q,name)||
+        p.link!=='/catalog/'+id||p.productId!=='G:'+id)continue
+     const single=options.filter(v=>option(string(v.optionName))===1)
+     if(single.length!==1||single[0].modelId===id)continue
+     chosen=single[0]
+     target=string(chosen.modelId)
+     if(!target||options.some(v=>v!==chosen&&(v.thumbnail===chosen?.thumbnail||v.modelId===target)))continue
+   }
+   const title=split?q:variantTitle(name,option(value)?'':value)
    const index=normalized(title+' '+string(category.categoryName)+' '+path)
-   if(!words.every(w=>index.includes(w))||!searchableQuery(title)||catalogOption(p,1,title)!==id||!id)continue
-   const image=string(thumb.imageUrl)
+   if(!words.every(w=>index.includes(w))||!searchableQuery(title)||catalogOption(p,1,title)!==target||!id)continue
+   const image=string(split?chosen?.thumbnail:thumb.imageUrl)
    if(!/^https:\/\/img\.danuri\.io\/catalog-image\/\d{3}\/\d{3}\/\d{3}\/[a-f0-9]{32}\.(?:jpe?g|png|webp)$/i.test(image)||
       chosen&&chosen.thumbnail!==image||out.some(x=>x.image===image||x.title===title))continue
    out.push({title,image})
-   remember(identity(title)+':1',id)
+   if(!split)remember(identity(title)+':1',target)
    if(out.length>=12)break
  }
  return out

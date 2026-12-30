@@ -1,7 +1,7 @@
 import {moreRetail,yesTerm} from './more-retail.ts'
-import {aisleSearch} from './aisle-search.ts'
+import {aisleSearch,fruitQuery,foodRelation} from './aisle-search.ts'
 import {equipmentSelection} from './equipment.ts'
-import {pendingCheck} from './check-queue.ts'
+import {isolatedFailure,pendingCheck} from './check-queue.ts'
 import type {TradeCandidate} from './trade-search.ts'
 import {candidateLink,directoryCandidates} from './reach.ts'
 import {tradeSearch,normalizeTradeQuery,failure,type TradeIssue,type TradeResults} from './trade-search.ts'
@@ -18,15 +18,17 @@ import {accepted,privateQuery,type Match} from './live.ts'
 import {currentQuote} from './value.ts'
 import {validTerm} from './finder.ts'
 import {coupangBundles} from './coupang.ts'
+import {wholesaleResults} from './wholesale.ts'
 
 // The initial retail lookup alone can request alternate sources. Keep
 // subsequent option checks scoped to the already selected supplier IDs.
 export async function expandedSearch(term:string,io:Parameters<typeof tradeSearch>[1],wholesale:boolean,focus?:string):Promise<TradeResults>{
  const q=normalizeTradeQuery(term)
- if(wholesale||privateQuery(term)||!validTerm(q))return tradeSearch(term,io,wholesale,focus)
+ if(privateQuery(term)||!validTerm(q))return tradeSearch(term,io,wholesale,focus)
+ if(wholesale)return wholesaleResults(await tradeSearch(term,{...io,supplierOnly:true},true,focus))
  const device=modelSearch(q)
  const seeds=device?[]:productSeeds(q,'retail')
- const wide=device||!seeds.length&&!aisleSearch(q)
+ const wide=device||fruitQuery(q)||!seeds.length&&!aisleSearch(q)
  const selected=focus?equipmentSelection(focus):[]
  if(focus&&(!wide||device||!selected.length||selected.some(id=>!id.startsWith('굿Buy:')&&!id.startsWith('텐바이텐:'))||
     !selected.some(id=>id.startsWith('텐바이텐:'))))return tradeSearch(term,{...io,wide},false,focus)
@@ -77,7 +79,7 @@ export async function expandedSearch(term:string,io:Parameters<typeof tradeSearc
  const official=seeds.filter(name=>name.startsWith('농심 ')).slice(0,2)
  const catalog=Promise.all(official.map(async name=>{
    sources.add('농심몰')
-   try{return await martPacks(name,read,()=>report('농심몰',Error('unavailable')))}
+   try{return await martPacks(name,read,()=>report('농심몰',Error('unavailable')),true)}
    catch(e){report('농심몰',e);return []}
  }))
  const independent:EquipmentCard[]=[]
@@ -95,7 +97,8 @@ export async function expandedSearch(term:string,io:Parameters<typeof tradeSearc
  if(gift)sources.add('예스24')
  const giftCandidates:TradeCandidate[]=[]
  const extraShop=gift?moreRetail(q,read,report,c=>{
-   if(candidateLink(c)&&c.source==='예스24'&&(!c.thumbnail||c.thumbnail==='https://image.yes24.com/goods/'+c.url.split('/').at(-1)+'/L'))giftCandidates.push(c)
+   const relation=foodRelation(q,c.name)
+   if(relation!=='outside'&&relation!=='tool'&&candidateLink(c)&&c.source==='예스24'&&(!c.thumbnail||c.thumbnail==='https://image.yes24.com/goods/'+c.url.split('/').at(-1)+'/L'))giftCandidates.push(c)
  }):[]
  const data=await products
  const cards=data.equipment?.cards||[]
@@ -114,7 +117,8 @@ export async function expandedSearch(term:string,io:Parameters<typeof tradeSearc
    if(c.checkedAt)sources.add(c.provider)
  }
  const add=(row:Match)=>{
-   if(!accepted(row)||!currentQuote(row)||!row.quantity||row.channel||data.rows.some(d=>d.url===row.url))return false
+   const relation=foodRelation(q,row.title)
+   if(relation==='outside'||relation==='tool'||!accepted(row)||!currentQuote(row)||!row.quantity||row.channel||data.rows.some(d=>d.url===row.url))return false
    data.rows.push(row)
    return true
  }
@@ -186,7 +190,10 @@ export async function expandedSearch(term:string,io:Parameters<typeof tradeSearc
  const severity=['empty','unverified','format','unavailable','timeout','limit','blocked']
  for(const old of data.issues||[]){
    const prior=issues.get(old.source)
-   if(!prior||severity.indexOf(old.code)>=severity.indexOf(prior.code))issues.set(old.source,old)
+   if(!prior||severity.indexOf(old.code)>=severity.indexOf(prior.code)){
+     const repeated=prior&&!['empty','unverified'].includes(prior.code)&&old.partial&&isolatedFailure(old)
+     issues.set(old.source,repeated?{...old,partial:false}:old)
+   }
  }
  const reported=[...issues.values()].filter(i=>{
    const priced=data.rows.some(r=>r.provider===i.source)

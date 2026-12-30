@@ -1,5 +1,5 @@
 import {goodsCategory,goodsScore} from './goods.ts'
-import {aisleScore,aisleSearch} from './aisle-search.ts'
+import {aisleScore,aisleSearch,foodRelation} from './aisle-search.ts'
 // Only classify explicit requests. A hit is a navigation hint, never an
 // SKU, a declared quantity, or evidence that this option can be ordered.
 const compact=(v:string)=>v.normalize('NFKC').toLowerCase().replace(/[\s·_-]/g,'')
@@ -78,6 +78,8 @@ function attributes(q:string,t:string){
  })
 }
 export function typeScore(q:string,title:string){
+ const relation=foodRelation(q,title)
+ if(relation==='outside'||relation==='tool')return -1
  const aisle=aisleScore(q,title)
  if(aisle)return aisle
  const raw=normalized(q),target=normalized(title)

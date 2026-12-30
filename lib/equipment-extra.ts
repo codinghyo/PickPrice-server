@@ -1,16 +1,17 @@
+import {partnerCaution,partnerWarning} from './partner-warning.ts'
 import {restrictedPrice} from './coupang.ts'
 import {equipmentBrand,equipmentCategory,equipmentMatches,equipmentModel,equipmentTerms,modelSearch,peripheralHint} from './equipment.ts'
 import {validTerm} from './finder.ts'
 import {decodeText,privateQuery,type Match} from './live.ts'
 import {currentQuote} from './value.ts'
 import {tenListing} from './ten-offer.ts'
-import {tenDirectory} from './ten-directory.ts'
-import {tenPhotoID} from './listing-photo.ts'
+import {tenDetailPhoto,tenDirectory} from './ten-directory.ts'
+import {isCoupangAsset,tenPhotoID} from './listing-photo.ts'
 import {detailPool} from './detail-pool.ts'
 
 type Read=(url:string)=>Promise<string>
 type Report=(provider:string,reason:unknown)=>void
-type Candidate={choices?:string[];basePrice?:{amount:number;checkedAt:number};fixedUnit?:{amount:number;at:number};title:string;provider:string;url:string;checkedAt:number;thumbnail?:string}
+type Candidate={photoTarget?:string;choices?:string[];basePrice?:{amount:number;checkedAt:number};fixedUnit?:{amount:number;at:number};title:string;provider:string;url:string;checkedAt:number;thumbnail?:string}
 type Article={title:string;url:string;orderHint?:number;thumbnail?:string}
 type Diagnose=(url:string,reason:string)=>void
 type Json=Record<string,unknown>
@@ -123,11 +124,15 @@ export function tenHints(html:string,articles:Map<string,Article>){
 function products(html:string,provider:string,q:string){
  const out=new Map<string,Article>()
  const conflicts=new Set<string>()
+ const assetOwner=new Map<string,string>(),ambiguous=new Set<string>()
  function add(item:Article){
    const prior=out.get(item.url)
    if(!prior)out.set(item.url,item)
    else if(prior.title!==item.title)conflicts.add(item.url)
-   else if(prior.orderHint!==item.orderHint)delete prior.orderHint
+   else {
+     if(prior.orderHint!==item.orderHint)delete prior.orderHint
+     if(prior.thumbnail!==item.thumbnail)delete prior.thumbnail
+   }
  }
  if(provider===ten){
    const directory=tenDirectory(html)
@@ -143,10 +148,19 @@ function products(html:string,provider:string,q:string){
      const url=partnerItem+id
      if(!relevant(q,title)||conditionalPrice(clean(card.replace(/<[^>]*>/g,' '))))continue
      const value=card.match(/<span class="nm">[^<>]{2,180}<\/span>\s*<span class="pr">([\d,]+)원<\/span>/)?.[1]
-     add({title,url,orderHint:card.split('class="pr"').length===2?tileAmount(value):undefined})
+     // Reject opaque ad images. Only use the static product file attached to
+     // this directory tile and suppress duplicates across options.
+     const src=card.match(/^\s*<span class="thumb"><img src="([^"]{1,350})" alt=""/)?.[1]
+     const thumbnail=src&&isCoupangAsset(src)&&card.split('<img ').length===2?src:undefined
+     if(thumbnail){
+       if(assetOwner.has(thumbnail)&&assetOwner.get(thumbnail)!==url)ambiguous.add(thumbnail)
+       assetOwner.set(thumbnail,url)
+     }
+     add({title,url,...(thumbnail?{thumbnail}:{}),orderHint:card.split('class="pr"').length===2?tileAmount(value):undefined})
    }
  }
  for(const url of conflicts)out.delete(url)
+ for(const entry of out.values())if(entry.thumbnail&&ambiguous.has(entry.thumbnail))delete entry.thumbnail
  // Prefer a disclosed model number to an otherwise plausible product family.
  return [...out.values()].sort((a,b)=>Number(!!equipmentModel(b.title))-Number(!!equipmentModel(a.title)))
 }
@@ -214,13 +228,24 @@ export function sizeOnlyHero(html:string,title:string,url:string,image:unknown){
 function attachTenPhoto(html:string,product:Json,id:string,card?:Candidate,style=false){
  // Do not request any extra resources here. This runs only after the page,
  // merchant SKU, full title and either a fixed option or size-only style agree.
- if(!card||(!style&&!equipmentModel(card.title))||typeof product.image!=='string')return
+ if(!card||typeof product.image!=='string')return
+ // Some retail models have only words in their names. Require an explicit
+ // single SKU, visible name, no variant controls and matching photo revisions
+ // on this exact detail page before showing its image.
+ if(!style&&!equipmentModel(card.title)){
+   const image=tenDetailPhoto(html,card.title,card.url)
+   if(image)card.thumbnail=card.thumbnail&&card.thumbnail!==image?undefined:image
+   return
+ }
  const metas=html.match(/<meta\b[^>]{0,500}\bproperty="og:image"[^>]{0,500}>/gi)
  if(metas?.length!==1)return
  const src=metas[0].match(/^<meta property="og:image" id="meta_og_image" content="([^"]{1,150})"\s*\/?>$/)?.[1]
  if(!src||tenPhotoID(src)!==id)return
  const variant=product.image.match(/^https:\/\/thumbnail\.10x10\.co\.kr\/webimage\/image\/basic600\/(\d{1,6}\/B\d{9,10}(?:-\d{1,3})?\.jpg)\?cmd=thumb&w=1200&h=1200&fit=true&ws=false$/)
- if(variant&&src.endsWith('/'+variant[1]))card.thumbnail=src
+ if(variant&&src.endsWith('/'+variant[1])){
+   if(card.thumbnail&&card.thumbnail!==src)delete card.thumbnail
+   else card.thumbnail=src
+ }
 }
 function confirmed(html:string,provider:string,article:Article,now:number,order:ReturnType<typeof tenListing>|undefined,card?:Candidate):Match|string{
  if(html.length>4500000)return '상세 자료 크기 초과'
@@ -270,6 +295,7 @@ function confirmed(html:string,provider:string,article:Article,now:number,order:
    return {...common,seller:ten,checkedAt:now}
  }
  if(data[0].url!==url||clean(html.match(/<h1>([^<>]{2,180})<\/h1>/)?.[1])!==title)return '제휴처 상세 상품 불일치'
+ if(partnerCaution(html))return partnerWarning
  const checkedAt=partnerTime(html,formatted,now)
  if(typeof checkedAt==='string')return checkedAt
  return {...common,seller:'쿠팡',checkedAt,note:'쿠팡 파트너스 제휴처의 확인가 · 결제 전 옵션 확인'}
@@ -337,6 +363,16 @@ export async function equipmentExtra(q:string,read:Read,report:Report,candidate?
      try{
        const html=await page(url),now=Date.now(),listing=cards.get(url)
        const order=provider===ten?tenListing(html,row.title,url,now):undefined
+       if(provider===affiliate&&listing&&html.length<=4500000){
+         // Verify the selected item's public identifiers in both canonical
+         // and purchase anchors. Do not fetch, retain or replay ad links.
+         const heading=html.match(/<h1>([^<>]{2,255})<\/h1>/)
+         const buy=html.match(/<a class="btn fill" href="https:\/\/link\.coupang\.com\/re\/[^"<>]{1,1200}?&amp;pageKey=([1-9]\d{3,14})&amp;itemId=[1-9]\d{3,14}&amp;vendorItemId=([1-9]\d{3,14})(?:&amp;|")/)
+         const same=html.split('<h1>').length===2&&clean(heading?.[1])===listing.title&&
+           html.split('rel="canonical"').length===2&&html.includes('<link rel="canonical" href="'+url+'">')
+         if(!same)delete listing.thumbnail
+         else if(buy&&html.split('vendorItemId=').length===2&&partnerItem+buy[2]===url)listing.photoTarget=buy[1]+':'+buy[2]
+       }
        const result=confirmed(html,provider,row,now,order,listing)
        if(order&&listing&&typeof result==='string'&&/옵션|구매 조건/.test(result)){
          const choices=order.choices()
@@ -373,6 +409,13 @@ export async function equipmentExtra(q:string,read:Read,report:Report,candidate?
          // Price disagreement alone does not invalidate an independently
          // verified listing ID, matching heading and image.
          if(card&&result!=='판매가 불일치'&&/불일치|품절|옵션.*불가|상품코드/.test(result))delete card.thumbnail
+         else if(card&&provider===ten&&/^(?:할인가·구매 조건 미확인|판매가 불일치|원화 상품가 미확인)$/.test(result)){
+           // A missing discount or a failed price check can coexist with a
+           // fully identified fixed SKU on a schema-only directory result.
+           const src=tenDetailPhoto(html,card.title,url)
+           if(src&&card.thumbnail&&card.thumbnail!==src)delete card.thumbnail
+           else if(src)card.thumbnail=src
+         }
          diagnose?.(url,result);return
        }
        return result

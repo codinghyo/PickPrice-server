@@ -13,16 +13,28 @@ export type Deal={
 }
 type Listing=(Price|Match)&{wholesale?:boolean;minOrder?:number}
 const compact=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s·\-_().\[\],]/g,'')
+// Category clues only. Never substitute a cut for the shopper's chosen
+// product, or infer a brand, grade, weight or species from a quoted price.
+const pork=/돼지고기|돼지(?:삼겹|목살|갈비|등심|안심|앞다리|뒷다리|항정살|전지|후지)|한돈|돈육|돈삼겹|돈목살|돈등심|돈안심|돈전지|돈후지|돈갈비|삼겹살|오겹살|항정살/
+const beef=/[소쇠]고기|소(?:양지|갈비|등심|안심|목심|사태|차돌|우둔|채끝)|한우(?!물)|육우|우육(?!면)|우양지|우삼겹|우둔살|차돌박이|채끝살/
+const otherMeat=/오리고기|오리로스|오리정육|양고기|양갈비/
+const mealOrTool=/쌀국수|냉면|우동|육개장|국밥|곰탕|설렁탕|갈비탕|카레|육수|볶음밥|덮밥|죽$|만두|소스|양념장|닭갈비양념(?!육)|분말|시즈닝|가루|조미료|파우더|고기맛|고기향|사발면|라면|맛과자|육포|통조림|주먹밥|순금|반지|골드바|목걸이|양지사(?!태)|다이어리|수첩|노트|화분|꽃씨|식물|조화|인쇄|전단지|현수막|거치대|칼갈이|장갑|프라이팬|불판|그릴팬|슬라이서|포장용기|도마|보관함|절단기|모양|고기집|고깃집/
+const localMeat=/(?:^|[^가-힣])국산|국내산/
+function meatConditions(term:string,title:string){
+ const q=compact(term),t=compact(title)
+ if(localMeat.test(term)&&!localMeat.test(title))return false
+ return ['냉장','냉동','무항생제','수입산'].every(word=>!q.includes(word)||t.includes(word))
+}
 const poultry=/(?:생닭|통닭|토종닭|백숙닭|삼계닭|육계닭|닭고기|영계|계육|닭(?:한마리|정육|가슴살|안심|다리|봉|윙|날개|북채|넓적다리|목살|볶음탕용|갈비용)|(?:백숙용|삼계탕용|닭도리탕용|냉장|냉동|생육|무항생제)닭|(?:raw|fresh|uncooked|whole)chicken)/
 const processed=/불닭|치킨맛|닭고기맛|양념|치킨스톡|육수|강정|가라아게|순대|만두|떡볶이|볶음밥|닭죽|고기죽|죽$|튀김|카레|볶음면|가루|소시지|소세지|핫도그|후라이드|프라이드|닭꼬치|통조림|햄버거|햄$|어묵|닭가슴살볼|스테이크|샐러드|소스|시즈닝|파우더|구이(?!용)|구운|너겟|너깃|팝콘치킨|직화|훈제|수비드|슬라이스햄|스팀|즉석|치킨무|닭껍질|밀키트|간편식|도시락|라면|과자|스낵|맛집|기프티콘|교환권|찌개|삼계탕(?!용)|닭볶음탕(?!용)|치킨집|닭갈비(?!용)|옛날통닭|통닭집|바베큐|바비큐|fried|cooked|canned|roast|grilled|jerky/
 const unrelated=/장난감|인형|모형|피규어|반려|강아지|동물용|댕댕이|고양이|애견|애묘|개껌|간식|사료|동결건조|트릿|펫|샴푸|비누|인생닭|장식|소품|봉제|키링|도서|레시피|조리기|조리도구|트레이|보관용기|스티커|쇼핑백|포장재|상자제작|닭장|화분|축산기자재|의상|마스크|모자|육계용|삼계탕재료|고무닭|고무장갑|catfood|dogfood|toy|petfood/
 export function relatedChicken(term:string){
  if(typeof term!=='string'||!term||term.length>240)return false
  const s=compact(term)
- if(unrelated.test(s)||processed.test(s.replace(/uncooked/g,'raw')))return false
+ if(unrelated.test(s)||processed.test(s.replace(/uncooked/g,'raw'))||mealOrTool.test(s)||pork.test(s)||beef.test(s)||otherMeat.test(s))return false
  // A bare "통닭" often describes a cooked takeaway. It needs a raw-meat clue.
  if(s.includes('통닭')&&!/생닭|생통닭|냉장|냉동|원육|백숙|삼계|토종|무항생제|생육|도계/.test(s))return false
- return poultry.test(s)
+ return !s.includes('닭갈비')&&poultry.test(s)
 }
 export function chickenMatches<T extends {title:string}>(rows:readonly T[]):T[]{
  return rows.filter(t=>t&&typeof t.title==='string'&&relatedChicken(t.title))
@@ -59,6 +71,40 @@ function grocery(q:string,t:string,found:Measure[]){
  }
  return true
 }
+function titleTokens(term:string){
+ return term.normalize('NFKC').toLowerCase()
+   .replace(/\d+(?:\.\d+)?\s*(?:kg|g|ml|cc|l|그램|킬로그램|밀리리터|리터|개입|개|팩|봉|마리)(?![a-z])/g,' ')
+   .replace(/[^가-힣a-z0-9]+/g,' ').trim().split(/\s+/)
+   .filter(w=>w&&!/^(?:낱개|단품|도매|도매가|업소용|대용량|대량|묶음|국산|국내산|냉장|냉동|판매|구매)$/.test(w))
+}
+function meatMatch(term:string,title:string,found:Measure[]){
+ const words=titleTokens(term),q=words.join(''),t=compact(title)
+ // A deliberate query for a sauce, a diary or a cooking utensil is a
+ // different intent and must still work through the normal text filter.
+ if(mealOrTool.test(q)||unrelated.test(q))return
+ if(!meatConditions(term,title)||mealOrTool.test(t)||unrelated.test(t))return false
+ const isPork=pork.test(t),isBeef=beef.test(t),isDuck=/오리고기|오리로스|오리정육/.test(t)
+ const chickenRibs=/닭갈비(?!용|맛)/.test(t)
+ const isChicken=chickenRibs||poultry.test(t)
+ if([isPork,isBeef,isChicken,otherMeat.test(t)].filter(Boolean).length>1)return false
+ if(q.includes('닭갈비')){
+   if(q.includes('닭갈비용')?!t.includes('닭갈비용'):!chickenRibs)return false
+ }else if(!chickenRibs&&processed.test(t)&&!processed.test(q))return false
+ const brisket=t.includes('양지')&&(isBeef||/양지머리|국거리|정육/.test(t)||found.some(m=>m.unit==='grams'))
+ if(q.includes('양지')&&(!brisket||isPork||isChicken||otherMeat.test(t)))return false
+ if(q==='육류'||q==='축산물')return isPork||isBeef||brisket||otherMeat.test(t)||chickenRibs||relatedChicken(title)
+ // Resolve broad species aliases while requiring all remaining qualifiers.
+ // "한돈" and "한우" themselves are narrower than the species.
+ let rest=words.join(' ')
+ if(/(^| )소 ?양지/.test(rest))rest=rest.replace(/소 ?양지/,'소고기 양지')
+ if(/(^| )돼지 (?=목살|갈비|안심|등심|삼겹살)/.test(rest))rest=rest.replace('돼지 ','돼지고기 ')
+ for(const [word,match] of [[/돼지고기|돈육/,isPork],[/[소쇠]고기|우육/,isBeef],[/오리고기/,isDuck]] as const){
+   if(!word.test(rest))continue
+   if(!match)return false
+   rest=rest.replace(word,'')
+ }
+ return rest.split(' ').every(word=>t.includes(word))
+}
 // Only a related-result filter. Never use this as proof of identical SKUs.
 export function relevantTitle(term:string,title:string){
  if(typeof term!=='string'||typeof title!=='string'||!title||title.length>240||privateQuery(term))return false
@@ -68,6 +114,10 @@ export function relevantTitle(term:string,title:string){
  if(wanted.length===1&&!found.some(u=>same(wanted[0],u)))return false
  const relevance=typeScore(term,title)
  if(relevance)return relevance>0
+ if(/육류|축산물|돼지고기|한돈|돈육|[소쇠]고기|우육|한우|양지|오리고기|양고기|닭갈비|삼겹살|오겹살|돼지목살|돼지갈비|^목살|갈비살|항정살/.test(q)){
+   const meat=meatMatch(term,title,found)
+   if(meat!==undefined)return meat
+ }
  if(relatedChicken(term)){
    const cut=q.match(part)
    if(!relatedChicken(title)||cut&&!t.includes(cut[0])||
@@ -77,17 +127,18 @@ export function relevantTitle(term:string,title:string){
    // freshness condition or named producer is a constraint, not a hint.
    if(/통닭|한마리|\d마리|wholechicken/.test(q)&&
       (part.test(t)||!/통닭|한마리|\d마리|wholechicken/.test(t)))return false
-   for(const condition of ['냉장','냉동','무항생제','토종닭','하림','마니커','참프레','올품','체리부로']){
+   if(!meatConditions(term,title))return false
+   for(const condition of ['토종닭','하림','마니커','참프레','올품','체리부로']){
      if(q.includes(condition)&&!t.includes(condition))return false
    }
-   const local=/(?:^|[^가-힣])국산|국내산/
-   if(local.test(term)&&!local.test(title))return false
    return true
  }
  if((t.match(accessory)||[]).some(word=>!q.includes(word)))return false
  if(!grocery(q,t,found))return false
+ if(/^(달걀|계란)(\d+(구|개|알|판))?$/.test(q))return t.replace(/달걀/g,'계란').includes(q.replace('달걀','계란'))
+ if(/^포장(박스|상자)$/.test(q))return /(?:포장용?|골판지|택배)(박스|상자)/.test(t)&&!/테이프|칼날|커터|재단기|절단기|접착기|포장기|스티커|제작|인쇄|도안/.test(t)
  if(q.includes('라면')&&!nonFood.test(q)){
-   if(nonFood.test(t)||bag.test(q)&&cup.test(t)||cup.test(q)&&!cup.test(t))return false
+   if(nonFood.test(t)||/계량컵|계량기|조리컵/.test(t)||bag.test(q)&&cup.test(t)||cup.test(q)&&!cup.test(t))return false
    if(q.includes('진라면')&&/매운맛|순한맛/.test(q)){
      const flavour=(s:string)=>s.match(/약간매운맛|아주매운맛|매운맛|순한맛/)?.[0]
      if(flavour(q)!==flavour(t)||/plus|플러스/.test(q)!==/plus|플러스/.test(t)||
@@ -98,10 +149,7 @@ export function relevantTitle(term:string,title:string){
      return /라면|사발면|불닭볶음면|너구리|안성탕면|짜파게티|진짬뽕|왕뚜껑|스낵면|팔도비빔면/.test(t)
    }
  }
- const tokens=term.normalize('NFKC').toLowerCase()
-   .replace(/\d+(?:\.\d+)?\s*(?:kg|g|ml|cc|l|그램|킬로그램|밀리리터|리터|개입|개|팩|봉|마리)(?![a-z])/g,' ')
-   .replace(/[^가-힣a-z0-9]+/g,' ').trim().split(/\s+/)
-   .filter(w=>w&&!/^(?:낱개|단품|도매|도매가|업소용|대용량|대량|묶음|국산|국내산|냉장|냉동|판매|구매)$/.test(w))
+ const tokens=titleTokens(term)
  return tokens.join('').length>=2&&tokens.some(w=>/[가-힣a-z]/.test(w))&&tokens.every(w=>t.includes(w))
 }
 
@@ -131,6 +179,10 @@ function unitSize(title:string,quantity:number,requestedSize:string){
    quantity>1&&/\d+\s*마리/.test(title)&&!/[x×*]|마리당|한\s*마리/.test(title))return
  return first
 }
+
+// Capacity describes the empty item, not a quantity of liquid for sale.
+// Keep the printed size for matching, but do not price a carton of cups by L.
+const containers=/(?:종이|플라스틱|일회용|다회용|테이크아웃|아이스|계량|투명|유리|머그)컵|(?:쓰레기|종량제|분리수거|재활용|배접)봉투|(?:포장|다회용|배달|밀폐|소분|보관|일회용)용기|지퍼백|텀블러|공병|빈병/
 
 function offer(row:Listing,size:string,now:number):Deal|undefined{
  if(!row||('asOf' in row&&row.asOf)||row.channel||!integer(row.quantity)||!row.checkedAt||!row.url||
@@ -164,7 +216,7 @@ function offer(row:Listing,size:string,now:number):Deal|undefined{
  const deal:Deal={seller,title,url,provider,checkedAt,amount,quantity,kind,perPiece}
  if(minOrder)deal.minOrder=minOrder
  if(batch&&minOrder===quantity||provider==='굿Buy'&&note?.startsWith('선택 옵션 총액 · 모델명 '))deal.note=note
- if(measured?.v){
+ if(measured?.v&&!(explicit&&measured.unit==='ml'&&containers.test(compact(title)))){
    if(measured.unit==='grams'){deal.grams=measured.v;deal.perKg=1000*perPiece/measured.v}
    else{deal.ml=measured.v;deal.perL=1000*perPiece/measured.v}
  }
