@@ -1,0 +1,12 @@
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+*.log
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.zip
+.DS_Store
